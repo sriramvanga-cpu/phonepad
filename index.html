@@ -31,7 +31,7 @@ dialog .btns button{flex:1}
 <dialog id=settings closedby=any>
   <form method=dialog>
     <h2>Settings</h2>
-    <label>Pointer speed <output id=moveOut></output><input type=range id=moveIn min=0.25 max=3 step=0.25></label>
+    <label>Pointer speed <output id=moveOut></output><input type=range id=moveIn min=0.25 max=5 step=0.25></label>
     <label>Scroll speed <output id=scrollOut></output><input type=range id=scrollIn min=0.25 max=4 step=0.25></label>
     <div class=btns><button id=disconnect>Disconnect</button><button>Done</button></div>
   </form>
@@ -240,7 +240,7 @@ pad.ontouchmove = e => {
       g.px = g.py = 0;
     }
   } else if (n === 1 && g.fingers === 1) {  // after a 2-finger gesture the last finger doesn't move the pointer
-    q.dx += dx * 2 * set.move; q.dy += dy * 2 * set.move;  // 1× = the old fixed speed of 2
+    q.dx += dx * 2.5 * set.move; q.dy += dy * 2.5 * set.move;  // 2.5 Mac px per phone px at 1×
   }
   pump();
 };
