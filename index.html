@@ -159,13 +159,48 @@ function swipe(fingers, sx, sy) {
   return true;
 }
 
+const sendScroll = (x, y) => { q.w -= y * set.scroll / 8; q.p -= x * set.scroll / 8; pump(); };
+
+// Momentum: after a flick, keep scrolling and slow down, like the Mac trackpad. Touching the pad stops it.
+const FRICTION = 0.997;  // share of speed kept per ms (Apple's scroll views use 0.998)
+let glideId = 0;
+function glide(vx, vy) {  // finger speed in px per ms
+  let t = performance.now();
+  const frame = now => {
+    const dt = now - t, f = FRICTION ** dt;
+    t = now;
+    sendScroll(vx * dt, vy * dt);
+    vx *= f; vy *= f;
+    glideId = Math.hypot(vx, vy) > 0.03 ? requestAnimationFrame(frame) : 0;
+  };
+  glideId = requestAnimationFrame(frame);
+}
+const stopGlide = () => {
+  if (!glideId) return false;
+  cancelAnimationFrame(glideId);
+  glideId = 0;
+  q.w = q.p = 0;  // drop scroll not sent yet, so it stops right away
+  return true;
+};
+// The fingers left a scroll. Glide at the speed they had over the last 100 ms, if they were still moving.
+function flick() {
+  const now = performance.now(), h = g.hist.filter(s => now - s[0] < 100);
+  if (h.length < 2 || now - h[h.length - 1][0] > 50) return;  // fingers had stopped before lifting
+  const ms = h[h.length - 1][0] - h[0][0];
+  let vx = 0, vy = 0;
+  for (const s of h.slice(1)) { vx += s[1] / ms; vy += s[2] / ms; }
+  if (Math.hypot(vx, vy) > 0.2) glide(vx, vy);  // a slow lift doesn't glide
+}
+
 let last, g;
 const pt = e => ({x: e.touches[0].clientX, y: e.touches[0].clientY});
 const spread = e => Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
 pad.ontouchstart = e => {
   e.preventDefault();
+  const stopped = stopGlide();
   if (e.touches.length === e.changedTouches.length)  // every finger is new = a new gesture
-    g = {start: Date.now(), moved: 0, fingers: e.touches.length, sx: 0, sy: 0, tx: 0, px: 0, py: 0, mode: ''};
+    g = {start: Date.now(), moved: 0, fingers: e.touches.length, sx: 0, sy: 0, tx: 0, px: 0, py: 0, mode: '',
+         hist: [], noTap: stopped};  // a touch that stops a glide isn't a click
   else g.fingers = Math.max(g.fingers, e.touches.length);
   if (e.touches.length === 2) g.pinch = spread(e);
   last = pt(e);
@@ -186,14 +221,21 @@ pad.ontouchmove = e => {
     if (g.mode === 'pinch' && ds > 60) {  // one zoom step per 60 px of spreading/closing
       combo(CMD, (d > g.pinch ? '=' : '-').charCodeAt(0));
       g.pinch = d;
-    } else if (g.mode === 'scroll') { q.w -= g.py * set.scroll / 8; q.p -= g.px * set.scroll / 8; g.px = g.py = 0; }
-  } else if (n === 1) { q.dx += dx * 2 * set.move; q.dy += dy * 2 * set.move; }  // 1× = the old fixed speed of 2
+    } else if (g.mode === 'scroll') {
+      g.hist.push([e.timeStamp, g.px, g.py]);  // for the flick speed when the fingers lift
+      sendScroll(g.px, g.py);
+      g.px = g.py = 0;
+    }
+  } else if (n === 1 && g.fingers === 1) {  // after a 2-finger gesture the last finger doesn't move the pointer
+    q.dx += dx * 2 * set.move; q.dy += dy * 2 * set.move;  // 1× = the old fixed speed of 2
+  }
   pump();
 };
 pad.ontouchend = e => {
+  if (g.mode === 'scroll' && e.touches.length < 2) { g.mode = 'done'; flick(); }  // first finger up ends the scroll
   if (e.touches.length) { last = pt(e); if (e.touches.length === 2) g.pinch = spread(e); return; }
   if (g.fingers >= 3 && swipe(g.fingers, g.sx, g.sy)) return;
-  q.c = tapButton({ms: Date.now() - g.start, moved: g.moved, fingers: g.fingers});
+  q.c = g.noTap ? 0 : tapButton({ms: Date.now() - g.start, moved: g.moved, fingers: g.fingers});
   if (q.c && mods) { q.m = mods; used(); }  // e.g. ⌘-click
   pump();
 };
