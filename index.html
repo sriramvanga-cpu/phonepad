@@ -81,18 +81,31 @@ connect.onclick = async () => {
 const q = {dx: 0, dy: 0, w: 0, p: 0, c: 0, m: 0}, keys = [];
 let busy = false;
 const take = n => { const v = Math.max(-127, Math.min(127, Math.trunc(q[n]))); q[n] -= v; return v; };
+// Each write waits for the board's reply, so its time is the radio round trip. Shown once a second
+// as average, worst and writes/s: high numbers mean the Bluetooth link is the slow part.
+let win = {sum: 0, max: 0, n: 0, start: 0};
+async function send(data) {
+  const t = performance.now();
+  await chr.writeValueWithResponse(data);
+  const now = performance.now(), ms = now - t;
+  win.sum += ms; win.n++; win.max = Math.max(win.max, ms);
+  if (now - win.start > 1000) {
+    say(`${Math.round(win.sum / win.n)} ms · worst ${Math.round(win.max)} · ${win.n}/s`);
+    win = {sum: 0, max: 0, n: 0, start: now};
+  }
+}
 async function pump() {
   if (busy || !chr) return;
   busy = true;
   try {
     for (;;) {
-      if (keys.length) { await chr.writeValueWithResponse(keys.shift()); continue; }
+      if (keys.length) { await send(keys.shift()); continue; }
       const dx = take('dx'), dy = take('dy'), w = take('w'), p = take('p'), c = q.c, m = q.m;
       if (!dx && !dy && !w && !p && !c) break;
       q.c = q.m = 0;
       // With response = wait until the board has it. "Without response" resolves as soon as Android
       // queues the packet, so moves piled up there and replayed after the finger stopped.
-      await chr.writeValueWithResponse(Int8Array.of(1, dx, dy, w, c, p, m));
+      await send(Int8Array.of(1, dx, dy, w, c, p, m));
     }
   } catch (e) { say(e.message); }
   busy = false;
