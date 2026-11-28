@@ -51,7 +51,9 @@ async function pump() {
       const dx = take('dx'), dy = take('dy'), w = take('w'), c = q.c;
       if (!dx && !dy && !w && !c) break;
       q.c = 0;
-      await chr.writeValueWithoutResponse(Int8Array.of(1, dx, dy, w, c));
+      // With response = wait until the board has it. "Without response" resolves as soon as Android
+      // queues the packet, so moves piled up there and replayed after the finger stopped.
+      await chr.writeValueWithResponse(Int8Array.of(1, dx, dy, w, c));
     }
   } catch (e) { say(e.message); }
   busy = false;
