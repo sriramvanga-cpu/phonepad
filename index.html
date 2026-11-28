@@ -1,0 +1,112 @@
+<!doctype html>
+<meta charset=utf-8>
+<meta name=viewport content="width=device-width,initial-scale=1,user-scalable=no">
+<meta name=theme-color content="#111">
+<title>PhonePad</title>
+<style>
+html,body{margin:0;height:100%;font-family:system-ui,sans-serif;background:#111;color:#ddd}
+body{display:flex;flex-direction:column}
+#bar{display:flex;gap:8px;margin:8px;align-items:center}
+button{font-size:16px;padding:12px 16px;border-radius:8px;border:none;background:#3a6df0;color:#fff}
+#status{flex:1;font-size:14px;color:#999}
+input{font-size:18px;padding:12px;margin:0 8px 8px;border-radius:8px;border:none}
+#pad{flex:1;margin:0 8px 8px;border-radius:16px;background:#2a2a2a;touch-action:none;
+  display:flex;align-items:center;justify-content:center;text-align:center;padding:16px;color:#666}
+</style>
+<div id=bar><button id=connect>Connect</button><span id=status>Not connected</span></div>
+<input id=box placeholder="Type here" autocomplete=off autocapitalize=off spellcheck=false>
+<div id=pad>1 finger: move · tap: click<br>2 fingers: scroll · 2-finger tap: right-click</div>
+<script>
+const SVC = '7a1e0001-3c2b-4f6a-9d1e-5b0c8e2f7a10', CHR = '7a1e0002-3c2b-4f6a-9d1e-5b0c8e2f7a10';
+let chr = null;
+const say = t => status.textContent = t;
+if (!navigator.bluetooth) say('This browser has no Web Bluetooth. Use Chrome on Android.');
+
+connect.onclick = async () => {
+  try {
+    const dev = await navigator.bluetooth.requestDevice({filters: [{services: [SVC]}]});
+    dev.ongattserverdisconnected = () => { chr = null; say('Disconnected'); connect.hidden = false; };
+    say('Connecting…');
+    const gatt = await dev.gatt.connect();
+    const c = await (await gatt.getPrimaryService(SVC)).getCharacteristic(CHR);
+    say('Pairing… (enter the PIN if asked)');
+    await c.writeValueWithResponse(Uint8Array.of(0));  // fails until paired, which makes Android ask for the PIN
+    chr = c;
+    say('Connected to ' + dev.name);
+    connect.hidden = true;
+  } catch (e) { say(e.message); }
+};
+
+// One sender for everything: Chrome allows only one Bluetooth write at a time.
+// Mouse movement is merged while a write is in flight, so it never lags behind.
+const q = {dx: 0, dy: 0, w: 0, c: 0}, keys = [];
+let busy = false;
+const take = n => { const v = Math.max(-127, Math.min(127, Math.trunc(q[n]))); q[n] -= v; return v; };
+async function pump() {
+  if (busy || !chr) return;
+  busy = true;
+  try {
+    for (;;) {
+      if (keys.length) { await chr.writeValueWithResponse(keys.shift()); continue; }
+      const dx = take('dx'), dy = take('dy'), w = take('w'), c = q.c;
+      if (!dx && !dy && !w && !c) break;
+      q.c = 0;
+      await chr.writeValueWithoutResponse(Int8Array.of(1, dx, dy, w, c));
+    }
+  } catch (e) { say(e.message); }
+  busy = false;
+}
+
+// Tap gesture -> which button to click: 0 = none, 1 = left, 2 = right.
+// g = {ms: how long the touch lasted, moved: total pixels the finger travelled, fingers: max fingers down}
+function tapButton(g) {
+  if (g.ms > 250 || g.moved > 15) return 0;  // that was a drag, not a tap
+  return g.fingers >= 2 ? 2 : 1;
+}
+
+const SPEED = 2;
+let last, g;
+const pt = e => ({x: e.touches[0].clientX, y: e.touches[0].clientY});
+pad.ontouchstart = e => {
+  e.preventDefault();
+  if (e.touches.length === 1) g = {start: Date.now(), moved: 0, fingers: 1};
+  else g.fingers = Math.max(g.fingers, e.touches.length);
+  last = pt(e);
+};
+pad.ontouchmove = e => {
+  e.preventDefault();
+  const p = pt(e), dx = p.x - last.x, dy = p.y - last.y;
+  g.moved += Math.abs(dx) + Math.abs(dy);
+  if (e.touches.length >= 2) q.w -= dy / 8;
+  else { q.dx += dx * SPEED; q.dy += dy * SPEED; }
+  last = p;
+  pump();
+};
+pad.ontouchend = e => {
+  if (e.touches.length) { last = pt(e); return; }  // a finger is still down
+  q.c = tapButton({ms: Date.now() - g.start, moved: g.moved, fingers: g.fingers});
+  pump();
+};
+
+// Keyboard: diff the box against what we sent, so Android's autocorrect/predictions work.
+function sendKeys(bs, text, enter) {
+  const b = new TextEncoder().encode(text);
+  for (let i = 0; i === 0 || i < b.length; i += 17) {  // 17 text bytes + 3 header = 20, fits the smallest BLE packet
+    const last = i + 17 >= b.length;
+    keys.push(Uint8Array.of(2, i ? 0 : Math.min(bs, 255), last && enter ? 1 : 0, ...b.slice(i, i + 17)));
+  }
+  pump();
+}
+let prev = '';
+box.oninput = () => {
+  const v = box.value;
+  let i = 0;
+  while (i < prev.length && i < v.length && prev[i] === v[i]) i++;
+  sendKeys(prev.length - i, v.slice(i), false);
+  prev = v;
+};
+box.onkeydown = e => {
+  if (e.key === 'Enter') { e.preventDefault(); sendKeys(0, '', true); box.value = prev = ''; }
+  else if (e.key === 'Backspace' && !box.value) sendKeys(1, '', false);
+};
+</script>
