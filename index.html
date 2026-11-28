@@ -132,7 +132,7 @@ const spread = e => Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.to
 pad.ontouchstart = e => {
   e.preventDefault();
   if (e.touches.length === e.changedTouches.length)  // every finger is new = a new gesture
-    g = {start: Date.now(), moved: 0, fingers: e.touches.length, sx: 0, sy: 0, zoomed: false};
+    g = {start: Date.now(), moved: 0, fingers: e.touches.length, sx: 0, sy: 0, tx: 0, px: 0, py: 0, mode: ''};
   else g.fingers = Math.max(g.fingers, e.touches.length);
   if (e.touches.length === 2) g.pinch = spread(e);
   last = pt(e);
@@ -144,12 +144,16 @@ pad.ontouchmove = e => {
   last = p;
   if (g.fingers >= 3) { g.sx += dx; g.sy += dy; return; }  // swipe gesture: handled when fingers lift
   if (n === 2) {
-    const d = spread(e);
-    if (Math.abs(d - g.pinch) > 60) {  // fingers spreading/closing = zoom, one step per 60 px
+    const d = spread(e), ds = Math.abs(d - g.pinch);
+    g.tx += Math.abs(dx) + Math.abs(dy);
+    g.px += dx; g.py += dy;  // scroll not sent yet, kept so the first 30 px aren't lost
+    // Decide pinch vs scroll once, after 30 px, and stick with it. Before, fingers drifting 60 px apart
+    // mid-scroll counted as a pinch, which zoomed and stopped the scroll at about the same point every time.
+    if (!g.mode && g.tx + ds > 30) g.mode = ds > g.tx / 2 ? 'pinch' : 'scroll';
+    if (g.mode === 'pinch' && ds > 60) {  // one zoom step per 60 px of spreading/closing
       combo(CMD, (d > g.pinch ? '=' : '-').charCodeAt(0));
       g.pinch = d;
-      g.zoomed = true;
-    } else if (!g.zoomed) { q.w -= dy / 8; q.p -= dx / 8; }
+    } else if (g.mode === 'scroll') { q.w -= g.py / 8; q.p -= g.px / 8; g.px = g.py = 0; }
   } else if (n === 1) { q.dx += dx * SPEED; q.dy += dy * SPEED; }
   pump();
 };
