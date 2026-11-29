@@ -172,7 +172,8 @@ function swipe(fingers, sx, sy) {
   return true;
 }
 
-const sendScroll = (x, y) => { q.w -= y * set.scroll / 8; q.p -= x * set.scroll / 8; pump(); };
+// Wheel units are 2 Mac px (the board doubles them), so at 1× a finger px scrolls 2 px.
+const sendScroll = (x, y) => { q.w -= y * set.scroll; q.p -= x * set.scroll; pump(); };
 
 // Momentum: after a flick, keep scrolling and slow down, like the Mac trackpad. Touching the pad stops it.
 const FRICTION = 0.997;  // share of speed kept per ms (Apple's scroll views use 0.998)
