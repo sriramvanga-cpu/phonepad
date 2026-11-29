@@ -1,79 +1,167 @@
 <!doctype html>
 <meta charset=utf-8>
-<meta name=viewport content="width=device-width,initial-scale=1,user-scalable=no">
-<meta name=theme-color content="#111">
+<meta name=viewport content="width=device-width,initial-scale=1,user-scalable=no,interactive-widget=resizes-content">
+<meta name=theme-color content="#2a2c30">
 <title>PhonePad</title>
+<link rel=preconnect href=https://fonts.googleapis.com>
+<link rel=preconnect href=https://fonts.gstatic.com crossorigin>
+<link rel=stylesheet href="https://fonts.googleapis.com/css2?family=Varela+Round&display=swap">
 <style>
-html,body{margin:0;height:100%;font-family:system-ui,sans-serif;background:#111;color:#ddd}
-body{display:flex;flex-direction:column}
-#bar{display:flex;gap:8px;margin:8px;align-items:center}
-button{font-size:16px;padding:12px 16px;border-radius:8px;border:none;background:#3a6df0;color:#fff}
-#msg{flex:1;font-size:14px;color:#999}
-#gear{background:#2f2f2f;padding:9px 14px;font-size:20px}
-dialog{background:#1c1c1c;color:#ddd;border:none;border-radius:16px;padding:20px;width:min(85vw,340px)}
-dialog::backdrop{background:#000b}
-dialog h2{margin:0 0 20px;font-size:18px}
-dialog label{display:block;margin-bottom:24px;font-size:15px}
-dialog output{float:right;color:#999}
-dialog input{width:100%;margin:12px 0 0;accent-color:#3a6df0}
-dialog .btns{display:flex;gap:8px}
-dialog .btns button{flex:1}
-#disconnect{background:#c0392b}
-.row{display:flex;gap:6px;margin:0 8px 8px}
-.row button{flex:1;padding:10px 0;background:#2f2f2f;color:#ddd;font-size:18px}
-#mods button.on{background:#3a6df0;color:#fff}
-#mods button.lock{background:#e0a020;color:#111}
-#box{font-size:18px;padding:12px;margin:0 8px 8px;border-radius:8px;border:none}
-#pad{flex:1;margin:0 8px 8px;border-radius:16px;background:#2a2a2a;touch-action:none;
-  display:flex;align-items:center;justify-content:center;text-align:center;padding:16px;color:#666;font-size:14px;line-height:1.6}
+/* A MacBook deck: a key tray above a glass trackpad. Colour only ever means state. */
+:root{
+  --deck:#2a2c30; --tray:#161719; --cap:#34373c; --cap-edge:#0d0e0f; --glass:#313439;
+  --legend:#e9eaec; --dim:#9a9ea6; --faint:#6b6f77;
+  --blue:#3d9bff; --green:#30d158; --amber:#ffb02e; --red:#ff5f57;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html{height:100%}
+body{margin:0;height:100dvh;display:flex;flex-direction:column;gap:10px;padding:8px 10px 10px;
+  background:var(--deck);color:var(--legend);font:15px/1.4 'Varela Round',system-ui,sans-serif;
+  overscroll-behavior:none;-webkit-user-select:none;user-select:none}
+button{font:inherit;color:inherit;border:0;padding:0;background:none}
+:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+
+/* Status: a light like the board's LED, then words */
+#bar{display:flex;align-items:center;gap:10px;min-height:40px;padding-left:6px}
+#bar::before{content:'';flex:none;width:8px;height:8px;border-radius:50%;background:var(--faint)}
+#bar[data-state=busy]::before{background:var(--amber);animation:blink 1s steps(2,jump-none) infinite}
+#bar[data-state=on]::before{background:var(--green);box-shadow:0 0 6px var(--green)}
+#bar[data-state=error]::before{background:var(--red)}
+@keyframes blink{50%{opacity:.25}}
+#msg{flex:1;min-width:0;color:var(--dim);font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#gear{width:40px;height:40px;border-radius:50%;background:var(--cap);box-shadow:0 2px 0 var(--cap-edge);font-size:19px}
+
+/* Key tray */
+#kb{display:grid;gap:7px;padding:7px;border-radius:14px;background:var(--tray)}
+.row{display:flex;gap:6px}
+.key{flex:1 1 0;min-width:0;height:50px;border-radius:7px;background:var(--cap);position:relative;
+  box-shadow:0 2px 0 var(--cap-edge),inset 0 1px 0 #ffffff0d;font-size:19px;line-height:1}
+.key:active{transform:translateY(2px);box-shadow:0 0 0 var(--cap-edge),inset 0 1px 0 #ffffff0d}
+.key small{position:absolute;left:7px;bottom:6px;font-size:10px;color:var(--dim)}
+.key.word{font-size:13px}
+.key:has(small){padding-bottom:12px}
+#box{flex:3 1 0;min-width:0;height:50px;border:0;border-radius:7px;padding:0 12px;background:#0d0e0f;
+  color:var(--legend);font:16px 'Varela Round',system-ui,sans-serif;-webkit-user-select:text;user-select:text}
+#box::placeholder{color:var(--faint)}
+.mod{font-size:16px}
+.mod span{position:absolute;top:7px;right:8px}
+.mod.on{background:color-mix(in srgb,var(--blue) 22%,var(--cap));color:var(--blue)}
+.mod.on small{color:var(--blue)}
+.mod.lock::after{content:'';position:absolute;top:9px;left:8px;width:5px;height:5px;border-radius:50%;
+  background:var(--green);box-shadow:0 0 5px var(--green)}
+.nav .key{height:42px}
+
+/* Trackpad: the glass, with a glow under each finger */
+#surface{flex:1;display:grid;min-height:0}
+#pad,#hello{grid-area:1/1}
+#pad{position:relative;overflow:hidden;border-radius:18px;background:var(--glass);touch-action:none;
+  box-shadow:inset 0 0 0 1px #ffffff12,0 0 0 1px var(--cap-edge)}
+#pad i{position:absolute;left:-28px;top:-28px;width:56px;height:56px;border-radius:50%;pointer-events:none;
+  background:radial-gradient(circle,#ffffff40 0,#ffffff12 55%,transparent 70%);opacity:0;transition:opacity .15s}
+#pad i.on{opacity:1}
+#hello{position:relative;place-self:center;display:grid;justify-items:center;gap:14px;padding:24px;text-align:center}
+#hello:has(#connect[hidden]){display:none}
+#hello p{margin:0;max-width:27ch;color:var(--dim);font-size:14px}
+#connect{height:52px;padding:0 34px;border-radius:26px;background:var(--blue);color:#fff;font-size:17px}
+#connect:active{filter:brightness(.9)}
+
+/* Settings */
+dialog{width:min(92vw,380px);max-height:88dvh;padding:20px;border:0;border-radius:18px;background:#232529;color:var(--legend);
+  box-shadow:inset 0 0 0 1px #ffffff10}
+dialog::backdrop{background:#000a}
+dialog h2,dialog h3{margin:0 0 14px;font-weight:400}
+dialog h2{font-size:18px}
+dialog h3{margin-top:8px;font-size:15px;color:var(--dim)}
+dialog label{display:grid;grid-template-columns:1fr auto;gap:8px;margin-bottom:18px}
+dialog output{color:var(--dim)}
+dialog input{grid-column:1/-1;width:100%;margin:0;accent-color:var(--blue)}
+dl{display:grid;grid-template-columns:auto 1fr;gap:7px 14px;margin:0 0 22px;font-size:14px}
+dt{color:var(--dim)}
+dd{margin:0}
+.btns{display:flex;gap:8px}
+.btns button{flex:1;height:46px;border-radius:10px;background:var(--cap);box-shadow:0 2px 0 var(--cap-edge)}
+#disconnect{background:#4a2624;color:#ffcfcb}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
-<div id=bar><button id=connect>Connect</button><span id=msg>Not connected</span><button id=gear aria-label=Settings>⚙</button></div>
+
+<div id=bar data-state=off><span id=msg>Not connected</span><button id=gear aria-label=Settings>⚙&#xFE0E;</button></div>
+
+<div id=kb>
+  <div class=row>
+    <button class="key word" data-k=177>esc</button>
+    <button class=key data-k=179 aria-label=Tab>⇥<small>tab</small></button>
+    <input id=box placeholder="Type to your Mac" autocomplete=off autocapitalize=off spellcheck=false>
+    <button class=key data-k=178 aria-label=Delete>⌫<small>delete</small></button>
+  </div>
+  <div class=row>
+    <button class="key mod" data-m=2 aria-label=Shift><span>⇧</span><small>shift</small></button>
+    <button class="key mod" data-m=1 aria-label=Control><span>⌃</span><small>control</small></button>
+    <button class="key mod" data-m=4 aria-label=Option><span>⌥</span><small>option</small></button>
+    <button class="key mod" data-m=8 aria-label=Command><span>⌘</span><small>command</small></button>
+  </div>
+  <div class="row nav">
+    <button class=key data-k=216 aria-label=Left>←</button>
+    <button class=key data-k=218 aria-label=Up>↑</button>
+    <button class=key data-k=217 aria-label=Down>↓</button>
+    <button class=key data-k=215 aria-label=Right>→</button>
+  </div>
+</div>
+
+<main id=surface>
+  <div id=pad><i></i><i></i><i></i><i></i></div>
+  <div id=hello>
+    <button id=connect>Connect</button>
+    <p>Pick PhonePad from the list. The first time, Android asks for its PIN.</p>
+  </div>
+</main>
+
 <dialog id=settings closedby=any>
   <form method=dialog>
     <h2>Settings</h2>
     <label>Pointer speed <output id=moveOut></output><input type=range id=moveIn min=0.25 max=5 step=0.25></label>
     <label>Scroll speed <output id=scrollOut></output><input type=range id=scrollIn min=0.25 max=4 step=0.25></label>
+    <h3>Gestures</h3>
+    <dl>
+      <dt>Tap</dt><dd>Click</dd>
+      <dt>Two-finger tap</dt><dd>Right-click</dd>
+      <dt>Two-finger drag</dt><dd>Scroll, flick to glide</dd>
+      <dt>Pinch</dt><dd>Zoom</dd>
+      <dt>Three fingers up</dt><dd>Mission Control</dd>
+      <dt>Three fingers down</dt><dd>App windows</dd>
+      <dt>Three fingers sideways</dt><dd>Switch Spaces</dd>
+      <dt>Four fingers sideways</dt><dd>Back and forward</dd>
+      <dt>Double-tap ⇧ ⌃ ⌥ ⌘</dt><dd>Keep it on (green light)</dd>
+    </dl>
     <div class=btns><button id=disconnect>Disconnect</button><button>Done</button></div>
   </form>
 </dialog>
-<div class=row id=mods>
-  <button data-m=2 aria-label=Shift>⇧</button><button data-m=1 aria-label=Control>⌃</button>
-  <button data-m=4 aria-label=Option>⌥</button><button data-m=8 aria-label=Command>⌘</button>
-</div>
-<div class=row id=keys>
-  <button data-k=177 aria-label=Escape>esc</button><button data-k=179 aria-label=Tab>⇥</button>
-  <button data-k=216 aria-label=Left>←</button><button data-k=218 aria-label=Up>↑</button>
-  <button data-k=217 aria-label=Down>↓</button><button data-k=215 aria-label=Right>→</button>
-  <button data-k=178 aria-label=Delete>⌫</button>
-</div>
-<input id=box placeholder="Type here (with ⌘ etc. for shortcuts)" autocomplete=off autocapitalize=off spellcheck=false>
-<div id=pad>
-  1 finger: move · tap: click<br>
-  2 fingers: scroll · pinch: zoom · 2-finger tap: right-click<br>
-  3 fingers ↑ Mission Control · ↓ App windows · ← → switch Spaces<br>
-  4 fingers ← → browser back / forward
-</div>
 <script>
 const SVC = '7a1e0001-3c2b-4f6a-9d1e-5b0c8e2f7a10', CHR = '7a1e0002-3c2b-4f6a-9d1e-5b0c8e2f7a10';
 const CTRL = 1, SHIFT = 2, OPT = 4, CMD = 8;
 const K = {left: 216, right: 215, up: 218, down: 217};
 let chr = null, dev = null;
 const say = t => msg.textContent = t;  // not "status": that name is taken by the built-in window.status
-if (!navigator.bluetooth) say('This browser has no Web Bluetooth. Use Chrome on Android.');
+const light = s => bar.dataset.state = s;  // off, busy, on or error: the dot before the status text
+if (!navigator.bluetooth) { say("This browser can't use Bluetooth. Open this page in Chrome on Android."); light('error'); }
 
 connect.onclick = async () => {
   try {
     dev = await navigator.bluetooth.requestDevice({filters: [{services: [SVC]}]});
-    dev.ongattserverdisconnected = () => { chr = null; say('Disconnected'); connect.hidden = false; };
+    dev.ongattserverdisconnected = () => { chr = null; say('Disconnected'); light('off'); connect.hidden = false; };
     say('Connecting…');
+    light('busy');
     const gatt = await dev.gatt.connect();
     const c = await (await gatt.getPrimaryService(SVC)).getCharacteristic(CHR);
-    say('Pairing… (enter the PIN if asked)');
+    say('Enter the PIN if Android asks');
     await c.writeValueWithResponse(Uint8Array.of(0));  // fails until paired, which makes Android ask for the PIN
     chr = c;
-    say('Connected to ' + dev.name);
+    say('Connected');
+    light('on');
     connect.hidden = true;
-  } catch (e) { say(e.message); }
+  } catch (e) {
+    say(e.name === 'NotFoundError' ? 'Not connected' : e.message);  // NotFoundError = the list was closed
+    light(chr ? 'on' : e.name === 'NotFoundError' ? 'off' : 'error');
+  }
 };
 
 // One sender for everything: Chrome allows only one Bluetooth write at a time.
@@ -82,7 +170,7 @@ const q = {dx: 0, dy: 0, w: 0, p: 0, c: 0, m: 0}, keys = [];
 let busy = false;
 const take = n => { const v = Math.max(-127, Math.min(127, Math.trunc(q[n]))); q[n] -= v; return v; };
 // Each write waits for the board's reply, so its time is the radio round trip. Shown once a second
-// as average, worst and writes/s: high numbers mean the Bluetooth link is the slow part.
+// as the average: high numbers mean the Bluetooth link is the slow part.
 let win = {sum: 0, max: 0, n: 0, start: 0};
 async function send(data) {
   const t = performance.now();
@@ -90,7 +178,7 @@ async function send(data) {
   const now = performance.now(), ms = now - t;
   win.sum += ms; win.n++; win.max = Math.max(win.max, ms);
   if (now - win.start > 1000) {
-    say(`${Math.round(win.sum / win.n)} ms · worst ${Math.round(win.max)} · ${win.n}/s`);
+    say(`Connected · ${Math.round(win.sum / win.n)} ms`);
     win = {sum: 0, max: 0, n: 0, start: now};
   }
 }
@@ -115,11 +203,15 @@ async function pump() {
 let mods = 0;    // modifiers that apply to the next key or click
 let locked = 0;  // modifiers that stay on after it
 let lastTap = {bit: 0, time: 0};
-const modBtns = [...document.querySelectorAll('#mods button')];
-const drawMods = () => modBtns.forEach(b => {
-  b.classList.toggle('on', !!(mods & b.dataset.m));
-  b.classList.toggle('lock', !!(locked & b.dataset.m));
-});
+const modBtns = [...document.querySelectorAll('[data-m]')];
+const drawMods = () => {
+  modBtns.forEach(b => {
+    b.classList.toggle('on', !!(mods & b.dataset.m));
+    b.classList.toggle('lock', !!(locked & b.dataset.m));
+    b.ariaPressed = !!(mods & b.dataset.m);
+  });
+  box.placeholder = mods ? 'Type a letter' : 'Type to your Mac';
+};
 // A modifier button was tapped. Update `mods` and `locked` (bit = 1 Ctrl, 2 Shift, 4 Option, 8 Command).
 function modTap(bit) {
   const doubleTap = lastTap.bit === bit && Date.now() - lastTap.time < 400;
@@ -133,9 +225,9 @@ const combo = (m, key) => { keys.push(Uint8Array.of(3, m, key)); pump(); };
 const shortcut = key => { combo(mods, key); used(); };
 
 // Buttons must not steal focus from the text box, or Android hides the keyboard.
-for (const b of document.querySelectorAll('.row button')) b.onpointerdown = e => e.preventDefault();
+for (const b of document.querySelectorAll('#kb button')) b.onpointerdown = e => e.preventDefault();
 modBtns.forEach(b => b.onclick = () => { modTap(+b.dataset.m); lastTap = {bit: +b.dataset.m, time: Date.now()}; drawMods(); });
-document.querySelectorAll('#keys button').forEach(b => b.onclick = () => shortcut(+b.dataset.k));
+document.querySelectorAll('[data-k]').forEach(b => b.onclick = () => shortcut(+b.dataset.k));
 
 // ---- Settings (remembered on this phone) ----
 const set = {move: 1, scroll: 1};
@@ -206,11 +298,24 @@ function flick() {
   if (Math.hypot(vx, vy) > 0.2) glide(vx, vy);  // a slow lift doesn't glide
 }
 
+// A soft glow under each finger, so 2-, 3- and 4-finger gestures are easy to see.
+const dots = [...document.querySelectorAll('#pad i')];
+function showFingers(e) {
+  if (!dots.length) return;
+  const r = pad.getBoundingClientRect();
+  dots.forEach((d, i) => {
+    const t = e.touches[i];
+    d.classList.toggle('on', !!t);
+    if (t) d.style.transform = `translate(${t.clientX - r.left}px,${t.clientY - r.top}px)`;
+  });
+}
+
 let last, g;
 const pt = e => ({x: e.touches[0].clientX, y: e.touches[0].clientY});
 const spread = e => Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
 pad.ontouchstart = e => {
   e.preventDefault();
+  showFingers(e);
   const stopped = stopGlide();
   if (e.touches.length === e.changedTouches.length)  // every finger is new = a new gesture
     g = {start: Date.now(), moved: 0, fingers: e.touches.length, sx: 0, sy: 0, tx: 0, px: 0, py: 0, mode: '',
@@ -221,6 +326,7 @@ pad.ontouchstart = e => {
 };
 pad.ontouchmove = e => {
   e.preventDefault();
+  showFingers(e);
   const p = pt(e), dx = p.x - last.x, dy = p.y - last.y, n = e.touches.length;
   g.moved += Math.abs(dx) + Math.abs(dy);
   last = p;
@@ -245,7 +351,9 @@ pad.ontouchmove = e => {
   }
   pump();
 };
+pad.ontouchcancel = showFingers;  // only clears the glows; a cancelled touch isn't a click
 pad.ontouchend = e => {
+  showFingers(e);
   if (g.mode === 'scroll' && e.touches.length < 2) { g.mode = 'done'; flick(); }  // first finger up ends the scroll
   if (e.touches.length) { last = pt(e); if (e.touches.length === 2) g.pinch = spread(e); return; }
   if (g.fingers >= 3 && swipe(g.fingers, g.sx, g.sy)) return;
