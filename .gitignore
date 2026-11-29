@@ -1,0 +1,2 @@
+# The pairing PIN. Copy firmware/PhonePad/secrets.example.h to secrets.h and set your own.
+secrets.h
