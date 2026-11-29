@@ -4,6 +4,7 @@
 //   [1, dx, dy, wheel, button, pan, mods]  int8 mouse move; wheel/pan in 2 px units; button 1 = left, 2 = right
 //   [2, backspaces, enter, text...]
 //   [3, mods, key]              shortcut, e.g. mods 8 + 'c' = Command-C; key is ASCII or a KEY_* code
+//   [4, usage lo, usage hi, mods]  media key (HID consumer usage), e.g. 0xE9 volume up, 0x6F brightness up
 // mods bits match the HID modifier byte: 1 Control, 2 Shift, 4 Option, 8 Command.
 #include <BLEDevice.h>
 #include <BLEServer.h>
@@ -11,6 +12,7 @@
 #include "USB.h"
 #include "USBHIDMouse.h"
 #include "USBHIDKeyboard.h"
+#include "USBHIDConsumerControl.h"
 #include "secrets.h"
 #include <atomic>
 
@@ -66,6 +68,7 @@ public:
 
 HiResMouse Mouse;
 USBHIDKeyboard Keyboard;
+USBHIDConsumerControl ConsumerControl;  // volume, brightness, play/pause: macOS treats them as its own media keys
 
 // Pointer moves (px), scroll (px) and clicks waiting to be sent by loop().
 // Atomic because the BLE task adds to them while loop() takes from them.
@@ -120,6 +123,11 @@ class Rx : public BLECharacteristicCallbacks {
       pendW += (int8_t)d[3] * 2;
       if (n >= 6) pendP += (int8_t)d[5] * 2;
       if (d[4] == 1 || d[4] == 2) pendClick = d[4] | (n >= 7 ? d[6] : 0) << 8;  // MOUSE_LEFT = 1, MOUSE_RIGHT = 2
+    } else if (n >= 3 && d[0] == 4) {
+      if (n >= 4) pressMods(d[3]);  // e.g. Option-Shift-volume = quarter steps
+      ConsumerControl.press(d[1] | d[2] << 8);
+      ConsumerControl.release();
+      Keyboard.releaseAll();
     } else if (n >= 3 && d[0] == 3) {
       pressMods(d[1]);
       Keyboard.press(d[2]);
@@ -161,6 +169,7 @@ void setup() {
   Serial.begin(115200);  // debug log on the COM port
   Mouse.begin();
   Keyboard.begin();
+  ConsumerControl.begin();
   USB.begin();
 
   BLEDevice::init("PhonePad");
