@@ -14,6 +14,7 @@
   --blue:#3d9bff; --green:#30d158; --amber:#ffb02e; --red:#ff5f57;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
 html{height:100%}
 body{margin:0;height:100dvh;display:flex;flex-direction:column;gap:10px;padding:8px 10px 10px;
   background:var(--deck);color:var(--legend);font:15px/1.4 'Varela Round',system-ui,sans-serif;
@@ -29,10 +30,12 @@ button{font:inherit;color:inherit;border:0;padding:0;background:none}
 #bar[data-state=error]::before{background:var(--red)}
 @keyframes blink{50%{opacity:.25}}
 #msg{flex:1;min-width:0;color:var(--dim);font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#gear{width:40px;height:40px;border-radius:50%;background:var(--cap);box-shadow:0 2px 0 var(--cap-edge);font-size:19px}
+#gear,#gameBtn{width:40px;height:40px;border-radius:50%;background:var(--cap);box-shadow:0 2px 0 var(--cap-edge);font-size:19px}
+#gameBtn svg{width:24px;height:24px;vertical-align:middle}
+#gameBtn[aria-pressed=true]{background:color-mix(in srgb,var(--blue) 22%,var(--cap));color:var(--blue)}
 
 /* Key tray */
-#kb{display:grid;gap:7px;padding:7px;border-radius:14px;background:var(--tray)}
+#kb,#games{display:grid;gap:7px;padding:7px;border-radius:14px;background:var(--tray)}
 .row{display:flex;gap:6px}
 .key{flex:1 1 0;min-width:0;height:50px;border-radius:7px;background:var(--cap);position:relative;
   box-shadow:0 2px 0 var(--cap-edge),inset 0 1px 0 #ffffff0d;font-size:19px;line-height:1}
@@ -53,6 +56,15 @@ button{font:inherit;color:inherit;border:0;padding:0;background:none}
 .fn .key{height:38px}
 .fn .key + .group{margin-left:8px}
 .fn svg{width:20px;height:20px;vertical-align:middle}
+
+/* Game keys: in place of the key tray. Each stays down while touched, blue like a modifier that's on */
+#games{grid-template-columns:repeat(4,1fr);max-height:50dvh;overflow-y:auto}
+#games .key{height:52px;font-size:16px;touch-action:none}
+#games .key.down{background:color-mix(in srgb,var(--blue) 22%,var(--cap));color:var(--blue);
+  transform:translateY(2px);box-shadow:0 0 0 var(--cap-edge)}
+#games .key.down small{color:var(--blue)}
+#gamesEdit{color:var(--dim)}
+#gamesEdit:only-child{grid-column:1/-1}
 
 /* Trackpad: the glass, with a glow under each finger */
 #surface{flex:1;display:grid;min-height:0}
@@ -84,10 +96,23 @@ dd{margin:0}
 .btns{display:flex;gap:8px}
 .btns button{flex:1;height:46px;border-radius:10px;background:var(--cap);box-shadow:0 2px 0 var(--cap-edge)}
 #disconnect{background:#4a2624;color:#ffcfcb}
+#gameDlg p{margin:0 0 14px;color:var(--dim);font-size:14px}
+#gameList{display:grid;gap:6px;max-height:36dvh;overflow-y:auto;margin:0 0 12px;padding:0;list-style:none}
+#gameList li{display:flex;align-items:center;gap:10px;height:42px;padding:0 4px 0 12px;border-radius:8px;background:var(--tray)}
+#gameList span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#gameList small{color:var(--dim)}
+#gameList button{width:34px;height:34px;border-radius:50%;color:var(--dim)}
+.add{display:flex;gap:6px;margin-bottom:8px}
+.add select,dialog .add input{flex:1;width:auto;min-width:0;height:44px;border:0;border-radius:8px;padding:0 10px;
+  background:var(--tray);color:var(--legend);font:inherit;font-size:15px}
+#gameAdd{padding:0 18px;border-radius:8px;background:var(--blue);color:#fff}
+#gameMc{width:100%;height:44px;margin-bottom:20px;border-radius:8px;background:var(--cap);box-shadow:0 2px 0 var(--cap-edge)}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 
-<div id=bar data-state=off><span id=msg>Not connected</span><button id=gear aria-label=Settings>⚙&#xFE0E;</button></div>
+<div id=bar data-state=off><span id=msg>Not connected</span>
+  <button id=gameBtn aria-label="Game keys" aria-pressed=false><svg><use href=#i-game /></svg></button>
+  <button id=gear aria-label=Settings>⚙&#xFE0E;</button></div>
 
 <svg width=0 height=0 style=position:absolute aria-hidden=true>
   <symbol id=i-bdn viewBox="0 0 20 20"><circle cx=10 cy=10 r=2.6 fill=currentColor /><path d="M10 4.6v1.3M10 14.1v1.3M4.6 10h1.3M14.1 10h1.3M6.2 6.2l.9.9M12.9 12.9l.9.9M6.2 13.8l.9-.9M12.9 7.1l.9-.9" stroke=currentColor stroke-width=1.4 stroke-linecap=round /></symbol>
@@ -97,6 +122,7 @@ dd{margin:0}
   <symbol id=i-next viewBox="0 0 20 20"><path d="M3 5v10l7-5zM10 5v10l7-5z" fill=currentColor /></symbol>
   <symbol id=i-mute viewBox="0 0 20 20"><path d="M2.5 7.5h3l4-3.5v12l-4-3.5h-3z" fill=currentColor /><path d="M12.5 8l4 4m0-4-4 4" stroke=currentColor stroke-width=1.6 stroke-linecap=round /></symbol>
   <symbol id=i-vdn viewBox="0 0 20 20"><path d="M2.5 7.5h3l4-3.5v12l-4-3.5h-3z" fill=currentColor /><path d="M12.5 7.5a3.5 3.5 0 0 1 0 5" fill=none stroke=currentColor stroke-width=1.6 stroke-linecap=round /></symbol>
+  <symbol id=i-game viewBox="0 0 24 24"><path d="M7.5 7h9a5 5 0 0 1 4.9 6l-.8 3.6a2.4 2.4 0 0 1-4.2 1L14.6 15H9.4l-1.8 2.6a2.4 2.4 0 0 1-4.2-1L2.6 13a5 5 0 0 1 4.9-6z" fill=none stroke=currentColor stroke-width=1.6 stroke-linejoin=round /><path d="M7.5 9.5v3.5M5.75 11.25h3.5" stroke=currentColor stroke-width=1.6 stroke-linecap=round /><circle cx=15.5 cy=10.3 r=1.1 fill=currentColor /><circle cx=17.6 cy=12.4 r=1.1 fill=currentColor /></symbol>
   <symbol id=i-vup viewBox="0 0 20 20"><path d="M2.5 7.5h3l4-3.5v12l-4-3.5h-3z" fill=currentColor /><path d="M12.5 7.5a3.5 3.5 0 0 1 0 5M15 5a7 7 0 0 1 0 10" fill=none stroke=currentColor stroke-width=1.6 stroke-linecap=round /></symbol>
 </svg>
 
@@ -131,6 +157,8 @@ dd{margin:0}
   </div>
 </div>
 
+<div id=games hidden><button class="key word" id=gamesEdit>Edit</button></div>
+
 <main id=surface>
   <div id=pad><i></i><i></i><i></i><i></i></div>
   <div id=hello>
@@ -159,6 +187,22 @@ dd{margin:0}
     <div class=btns><button id=disconnect>Disconnect</button><button>Done</button></div>
   </form>
 </dialog>
+
+<dialog id=gameDlg closedby=any>
+  <form method=dialog>
+    <h2>Game keys</h2>
+    <p>A game key stays down while your finger is on it, so you can hold W and look around on the trackpad.
+      Two-finger drag scrolls, which switches the hotbar in Minecraft.</p>
+    <ul id=gameList></ul>
+    <div class=add>
+      <select id=gameSel aria-label=Key></select>
+      <input id=gameName placeholder=Name maxlength=8 autocomplete=off aria-label=Name>
+      <button type=button id=gameAdd>Add</button>
+    </div>
+    <button type=button id=gameMc>Add the Minecraft keys</button>
+    <div class=btns><button>Done</button></div>
+  </form>
+</dialog>
 <script>
 const SVC = '7a1e0001-3c2b-4f6a-9d1e-5b0c8e2f7a10', CHR = '7a1e0002-3c2b-4f6a-9d1e-5b0c8e2f7a10';
 const CTRL = 1, SHIFT = 2, OPT = 4, CMD = 8;
@@ -171,7 +215,7 @@ if (!navigator.bluetooth) { say("This browser can't use Bluetooth. Open this pag
 connect.onclick = async () => {
   try {
     dev = await navigator.bluetooth.requestDevice({filters: [{services: [SVC]}]});
-    dev.ongattserverdisconnected = () => { chr = null; say('Disconnected'); light('off'); connect.hidden = false; };
+    dev.ongattserverdisconnected = () => { chr = null; letGo(); say('Disconnected'); light('off'); connect.hidden = false; };
     say('Connecting…');
     light('busy');
     const gatt = await dev.gatt.connect();
@@ -270,8 +314,9 @@ document.querySelectorAll('[data-c]').forEach(b => {
 });
 
 // ---- Settings (remembered on this phone) ----
-const set = {move: 1, scroll: 1};
+const set = {move: 1, scroll: 1, games: false, gameKeys: []};
 try { Object.assign(set, JSON.parse(localStorage.phonepad || '{}')); } catch {}
+const save = () => { try { localStorage.phonepad = JSON.stringify(set); } catch {} };
 for (const [k, input, out] of [['move', moveIn, moveOut], ['scroll', scrollIn, scrollOut]]) {
   const show = () => out.textContent = set[k].toFixed(2).replace(/0$/, '') + '×';
   input.value = set[k];
@@ -279,11 +324,94 @@ for (const [k, input, out] of [['move', moveIn, moveOut], ['scroll', scrollIn, s
   input.oninput = () => {
     set[k] = +input.value;
     show();
-    try { localStorage.phonepad = JSON.stringify(set); } catch {}
+    save();
   };
 }
 gear.onclick = () => { disconnect.hidden = !chr; settings.showModal(); };
 disconnect.onclick = () => dev?.gatt.disconnect();  // ongattserverdisconnected brings back the Connect button
+
+// ---- Game keys [5, key, 1 = down / 0 = up]: held while a finger is on them, in place of the key tray ----
+// Codes are the board's: ASCII for letters and symbols, Arduino KEY_* codes for the rest, 1 and 2 = mouse buttons.
+const KEY_NAMES = new Map();
+for (let c = 97; c <= 122; c++) KEY_NAMES.set(c, String.fromCharCode(c - 32));
+for (let c = 48; c <= 57; c++) KEY_NAMES.set(c, String.fromCharCode(c));
+[[32, 'Space'], [129, 'Shift'], [128, 'Control'], [130, 'Option'], [131, 'Command'], [1, 'Left click'], [2, 'Right click'],
+ [177, 'Esc'], [179, 'Tab'], [176, 'Return'], [178, 'Delete'], [218, '↑'], [217, '↓'], [216, '←'], [215, '→']]
+  .forEach(([c, n]) => KEY_NAMES.set(c, n));
+for (let i = 1; i <= 12; i++) KEY_NAMES.set(0xC1 + i, 'F' + i);
+for (const ch of "`-=[];',./") KEY_NAMES.set(ch.charCodeAt(0), ch);
+// Minecraft Java defaults, in an order that puts W above S in the 4-wide grid.
+const MINECRAFT = [[113, 'Drop'], [119, 'W'], [101, 'Items'], [177, 'Menu'], [97, 'A'], [115, 'S'], [100, 'D'], [32, 'Jump'],
+  [129, 'Sneak'], [128, 'Sprint'], [1, 'Mine'], [2, 'Use'], [0xC6, 'View']];
+
+const sendGame = (k, down) => { if (chr) { keys.push(Uint8Array.of(5, k, down)); pump(); } };
+const make = (tag, props) => Object.assign(document.createElement(tag), props);
+const downKeys = new Map();  // key code -> the button holding it
+function letGo() {  // lift every held key, e.g. when the phone switches apps mid-walk
+  if (!downKeys.size) return;
+  downKeys.forEach(b => b.classList.remove('down'));
+  downKeys.clear();
+  sendGame(0, 0);
+}
+function drawGames() {
+  letGo();
+  gamesEdit.textContent = set.gameKeys.length ? 'Edit' : 'Add game keys';
+  games.replaceChildren(...set.gameKeys.map(({k, l}) => {
+    const b = make('button', {className: 'key', textContent: l}), name = KEY_NAMES.get(k);
+    if (l !== name) b.append(make('small', {textContent: name}));
+    b.onpointerdown = e => {
+      e.preventDefault();
+      b.setPointerCapture(e.pointerId);  // held even if the finger slides off the key
+      if (downKeys.has(k)) return;
+      downKeys.set(k, b);
+      b.classList.add('down');
+      sendGame(k, 1);
+    };
+    b.onpointerup = b.onpointercancel = () => {
+      if (downKeys.get(k) !== b) return;
+      downKeys.delete(k);
+      b.classList.remove('down');
+      sendGame(k, 0);
+    };
+    return b;
+  }), gamesEdit);
+  gameList.replaceChildren(...set.gameKeys.map(({k, l}, i) => {
+    const x = make('button', {type: 'button', textContent: '✕', ariaLabel: 'Remove ' + l});
+    x.onclick = () => { set.gameKeys.splice(i, 1); save(); drawGames(); };
+    const li = make('li', {}), name = KEY_NAMES.get(k);
+    li.append(make('span', {textContent: l}));
+    if (l !== name) li.append(make('small', {textContent: name}));
+    li.append(x);
+    return li;
+  }));
+}
+gameSel.append(...[...KEY_NAMES].map(([c, n]) => new Option(n, c)));
+gameAdd.onclick = () => {
+  const k = +gameSel.value;
+  set.gameKeys.push({k, l: gameName.value.trim() || KEY_NAMES.get(k)});
+  gameName.value = '';
+  save();
+  drawGames();
+};
+gameMc.onclick = () => {
+  for (const [k, l] of MINECRAFT) if (!set.gameKeys.some(g => g.k === k)) set.gameKeys.push({k, l});
+  save();
+  drawGames();
+};
+gamesEdit.onclick = () => gameDlg.showModal();
+function showGames(on) {
+  letGo();
+  set.games = on;
+  save();
+  kb.hidden = on;
+  games.hidden = !on;
+  gameBtn.ariaPressed = on;
+  if (on) box.blur();  // no phone keyboard over the game keys
+}
+gameBtn.onclick = () => showGames(!set.games);
+document.addEventListener('visibilitychange', () => document.hidden && letGo());
+drawGames();
+showGames(set.games);
 
 // ---- Trackpad ----
 // Tap gesture -> which button to click: 0 = none, 1 = left, 2 = right.
@@ -344,30 +472,31 @@ function showFingers(e) {
   if (!dots.length) return;
   const r = pad.getBoundingClientRect();
   dots.forEach((d, i) => {
-    const t = e.touches[i];
+    const t = e.targetTouches[i];
     d.classList.toggle('on', !!t);
     if (t) d.style.transform = `translate(${t.clientX - r.left}px,${t.clientY - r.top}px)`;
   });
 }
 
+// targetTouches = only fingers that started on the pad: a thumb holding a game key isn't a second finger.
 let last, g;
-const pt = e => ({x: e.touches[0].clientX, y: e.touches[0].clientY});
-const spread = e => Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+const pt = e => ({x: e.targetTouches[0].clientX, y: e.targetTouches[0].clientY});
+const spread = e => Math.hypot(e.targetTouches[0].clientX - e.targetTouches[1].clientX, e.targetTouches[0].clientY - e.targetTouches[1].clientY);
 pad.ontouchstart = e => {
   e.preventDefault();
   showFingers(e);
   const stopped = stopGlide();
-  if (e.touches.length === e.changedTouches.length)  // every finger is new = a new gesture
-    g = {start: Date.now(), moved: 0, fingers: e.touches.length, sx: 0, sy: 0, tx: 0, px: 0, py: 0, mode: '',
+  if (e.targetTouches.length === e.changedTouches.length)  // every finger is new = a new gesture
+    g = {start: Date.now(), moved: 0, fingers: e.targetTouches.length, sx: 0, sy: 0, tx: 0, px: 0, py: 0, mode: '',
          hist: [], noTap: stopped};  // a touch that stops a glide isn't a click
-  else g.fingers = Math.max(g.fingers, e.touches.length);
-  if (e.touches.length === 2) g.pinch = spread(e);
+  else g.fingers = Math.max(g.fingers, e.targetTouches.length);
+  if (e.targetTouches.length === 2) g.pinch = spread(e);
   last = pt(e);
 };
 pad.ontouchmove = e => {
   e.preventDefault();
   showFingers(e);
-  const p = pt(e), dx = p.x - last.x, dy = p.y - last.y, n = e.touches.length;
+  const p = pt(e), dx = p.x - last.x, dy = p.y - last.y, n = e.targetTouches.length;
   g.moved += Math.abs(dx) + Math.abs(dy);
   last = p;
   if (g.fingers >= 3) { g.sx += dx; g.sy += dy; return; }  // swipe gesture: handled when fingers lift
@@ -394,8 +523,8 @@ pad.ontouchmove = e => {
 pad.ontouchcancel = showFingers;  // only clears the glows; a cancelled touch isn't a click
 pad.ontouchend = e => {
   showFingers(e);
-  if (g.mode === 'scroll' && e.touches.length < 2) { g.mode = 'done'; flick(); }  // first finger up ends the scroll
-  if (e.touches.length) { last = pt(e); if (e.touches.length === 2) g.pinch = spread(e); return; }
+  if (g.mode === 'scroll' && e.targetTouches.length < 2) { g.mode = 'done'; flick(); }  // first finger up ends the scroll
+  if (e.targetTouches.length) { last = pt(e); if (e.targetTouches.length === 2) g.pinch = spread(e); return; }
   if (g.fingers >= 3 && swipe(g.fingers, g.sx, g.sy)) return;
   q.c = g.noTap ? 0 : tapButton({ms: Date.now() - g.start, moved: g.moved, fingers: g.fingers});
   if (q.c && mods) { q.m = mods; used(); }  // e.g. ⌘-click

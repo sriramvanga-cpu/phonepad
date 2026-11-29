@@ -5,6 +5,8 @@
 //   [2, backspaces, enter, text...]
 //   [3, mods, key]              shortcut, e.g. mods 8 + 'c' = Command-C; key is ASCII or a KEY_* code
 //   [4, usage lo, usage hi, mods]  media key (HID consumer usage), e.g. 0xE9 volume up, 0x6F brightness up
+//   [5, key, down]              game key: held from down = 1 until down = 0. Key 1/2 = left/right mouse
+//                               button; key 0 lets go of everything (also sent by the board on disconnect)
 // mods bits match the HID modifier byte: 1 Control, 2 Shift, 4 Option, 8 Command.
 #include <BLEDevice.h>
 #include <BLEServer.h>
@@ -53,9 +55,10 @@ public:
     sendReport(r);
   }
   void click(uint8_t b = MOUSE_LEFT) override {
-    _buttons = b;
+    uint8_t held = _buttons;  // a game key may be holding a button: a tap mustn't let go of it
+    _buttons = held | b;
     move(0, 0);
-    _buttons = 0;
+    _buttons = held;
     move(0, 0);
   }
   void buttons(uint8_t b) override {
@@ -112,6 +115,13 @@ void pressMods(uint8_t m) {
   for (int i = 0; i < 4; i++)
     if (m & (1 << i)) Keyboard.press(KEY_LEFT_CTRL + i);  // CTRL, SHIFT, ALT, GUI are consecutive codes
 }
+// Shortcuts and clicks let go of only their own keys, so a held game key (W to walk, Shift to sneak)
+// stays down through them. gameMods = modifiers a game key is holding.
+uint8_t gameMods = 0;
+void releaseMods(uint8_t m) {
+  for (int i = 0; i < 4; i++)
+    if (m & ~gameMods & (1 << i)) Keyboard.release(KEY_LEFT_CTRL + i);
+}
 
 class Rx : public BLECharacteristicCallbacks {
   void onWrite(BLECharacteristic *c) override {
@@ -128,7 +138,7 @@ class Rx : public BLECharacteristicCallbacks {
       pendW += (int8_t)d[3] * 2;
       if (n >= 6) pendP += (int8_t)d[5] * 2;
       if (d[4] == 1 || d[4] == 2) pendClick = d[4] | (n >= 7 ? d[6] : 0) << 8;  // MOUSE_LEFT = 1, MOUSE_RIGHT = 2
-    } else if (n >= 3 && d[0] >= 2 && d[0] <= 4) {
+    } else if (n >= 3 && d[0] >= 2 && d[0] <= 5) {
       KeyPacket p{(uint8_t)min(n, sizeof p.d)};
       memcpy(p.d, d, p.n);
       xQueueSend(keyPackets, &p, pdMS_TO_TICKS(50));  // waits only if 32 packets are already queued
@@ -137,15 +147,32 @@ class Rx : public BLECharacteristicCallbacks {
 };
 
 void sendKeys(const uint8_t *d, size_t n) {  // runs in loop()
-  if (d[0] == 4) {
+  if (d[0] == 5) {
+    uint8_t k = d[1];
+    bool down = d[2];
+    if (!k) {
+      Keyboard.releaseAll();
+      Mouse.release(MOUSE_ALL);
+      gameMods = 0;
+    } else if (k == MOUSE_LEFT || k == MOUSE_RIGHT) {
+      if (down) Mouse.press(k); else Mouse.release(k);
+    } else {
+      if (k >= KEY_LEFT_CTRL && k <= KEY_LEFT_GUI) {
+        uint8_t bit = 1 << (k - KEY_LEFT_CTRL);
+        gameMods = down ? gameMods | bit : gameMods & ~bit;
+      }
+      if (down) Keyboard.press(k); else Keyboard.release(k);
+    }
+  } else if (d[0] == 4) {
     if (n >= 4) pressMods(d[3]);  // e.g. Option-Shift-volume = quarter steps
     ConsumerControl.press(d[1] | d[2] << 8);
     ConsumerControl.release();
-    Keyboard.releaseAll();
+    releaseMods(d[3]);
   } else if (d[0] == 3) {
     pressMods(d[1]);
     Keyboard.press(d[2]);
-    Keyboard.releaseAll();
+    Keyboard.release(d[2]);
+    releaseMods(d[1]);
   } else {
     for (int i = 0; i < d[1]; i++) Keyboard.write(KEY_BACKSPACE);
     Keyboard.write(d + 3, n - 3);  // shortcut: ASCII + US layout only; other bytes are skipped
@@ -178,6 +205,8 @@ class Conn : public BLEServerCallbacks {
   void onDisconnect(BLEServer *) override {
     Serial.println("phone disconnected");
     linkState = WAITING;
+    KeyPacket letGo{3, {5, 0, 0}};  // a game key held when the link dropped would stay down on the Mac
+    xQueueSend(keyPackets, &letGo, 0);
   }
 };
 
@@ -284,7 +313,7 @@ void loop() {
     uint16_t c = pendClick.exchange(0);
     pressMods(c >> 8);  // e.g. Command-click
     Mouse.click(c & 0xFF);
-    Keyboard.releaseAll();
+    releaseMods(c >> 8);
   }
   showStatus();
   delay(1);
