@@ -77,6 +77,11 @@ std::atomic<uint32_t> moveDue{0};    // when the pending move and scroll should 
 std::atomic<uint16_t> pendClick{0};  // button | mods << 8
 uint32_t lastPacketUs = 0, packetUs = 20000;  // only used in onWrite; packetUs = usual time between packets
 
+// Keyboard and media packets wait here for loop(). Sending them to USB inside onWrite held up the reply
+// to the phone (each report waits for the Mac to collect it), and the phone waits for that reply.
+struct KeyPacket { uint8_t n, d[20]; };
+QueueHandle_t keyPackets;
+
 // Onboard RGB LED shows the state:
 //   blue slow blink    waiting for the phone
 //   yellow fast blink  phone connected, pairing (type the PIN on the phone if it asks)
@@ -123,29 +128,52 @@ class Rx : public BLECharacteristicCallbacks {
       pendW += (int8_t)d[3] * 2;
       if (n >= 6) pendP += (int8_t)d[5] * 2;
       if (d[4] == 1 || d[4] == 2) pendClick = d[4] | (n >= 7 ? d[6] : 0) << 8;  // MOUSE_LEFT = 1, MOUSE_RIGHT = 2
-    } else if (n >= 3 && d[0] == 4) {
-      if (n >= 4) pressMods(d[3]);  // e.g. Option-Shift-volume = quarter steps
-      ConsumerControl.press(d[1] | d[2] << 8);
-      ConsumerControl.release();
-      Keyboard.releaseAll();
-    } else if (n >= 3 && d[0] == 3) {
-      pressMods(d[1]);
-      Keyboard.press(d[2]);
-      Keyboard.releaseAll();
-    } else if (n >= 3 && d[0] == 2) {
-      for (int i = 0; i < d[1]; i++) Keyboard.write(KEY_BACKSPACE);
-      Keyboard.write(d + 3, n - 3);  // shortcut: ASCII + US layout only; other bytes are skipped
-      if (d[2]) Keyboard.write(KEY_RETURN);
+    } else if (n >= 3 && d[0] >= 2 && d[0] <= 4) {
+      KeyPacket p{(uint8_t)min(n, sizeof p.d)};
+      memcpy(p.d, d, p.n);
+      xQueueSend(keyPackets, &p, pdMS_TO_TICKS(50));  // waits only if 32 packets are already queued
     }
   }
 };
 
+void sendKeys(const uint8_t *d, size_t n) {  // runs in loop()
+  if (d[0] == 4) {
+    if (n >= 4) pressMods(d[3]);  // e.g. Option-Shift-volume = quarter steps
+    ConsumerControl.press(d[1] | d[2] << 8);
+    ConsumerControl.release();
+    Keyboard.releaseAll();
+  } else if (d[0] == 3) {
+    pressMods(d[1]);
+    Keyboard.press(d[2]);
+    Keyboard.releaseAll();
+  } else {
+    for (int i = 0; i < d[1]; i++) Keyboard.write(KEY_BACKSPACE);
+    Keyboard.write(d + 3, n - 3);  // shortcut: ASCII + US layout only; other bytes are skipped
+    if (d[2]) Keyboard.write(KEY_RETURN);
+  }
+}
+
+// Ask the phone for the fastest link it allows: a radio exchange every 7.5-10 ms, none skipped. Android
+// often goes back to its slower battery-saving pace (30-50 ms) a few seconds after connecting or pairing,
+// so this is asked again whenever the pace slows down, at most every 2 s so it can't become a tug-of-war.
+BLEServer *server;
+uint32_t askedMs = 0;
+void askFast(uint16_t handle) {
+  askedMs = millis();
+  server->updateConnParams(handle, 6, 8, 0, 200);  // 1.25 ms units; 2 s supervision timeout
+}
+
 class Conn : public BLEServerCallbacks {
   void onConnect(BLEServer *s, ble_gap_conn_desc *desc) override {
-    Serial.println("phone connected");
+    Serial.printf("phone connected, link every %.2f ms\n", desc->conn_itvl * 1.25f);
     linkState = PAIRING;  // until encryption is up; a paired phone gets there in a moment
-    // Ask for a 7.5-15 ms interval (units of 1.25 ms); Android's default ~45 ms makes the mouse jumpy.
-    s->updateConnParams(desc->conn_handle, 6, 12, 0, 200);
+    askFast(desc->conn_handle);
+    // 2M radio mode: each packet is on air half as long, so fewer collide with Wi-Fi. Fine at desk range.
+    ble_gap_set_prefered_le_phy(desc->conn_handle, BLE_GAP_LE_PHY_2M_MASK, BLE_GAP_LE_PHY_2M_MASK, 0);
+  }
+  void onConnParamsUpdate(uint16_t handle, uint16_t interval, uint16_t latency, uint16_t, uint8_t status) override {
+    Serial.printf("link every %.2f ms, skips %u%s\n", interval * 1.25f, latency, status ? " (phone refused)" : "");
+    if ((interval > 8 || latency) && millis() - askedMs > 2000) askFast(handle);
   }
   void onDisconnect(BLEServer *) override {
     Serial.println("phone disconnected");
@@ -159,9 +187,11 @@ class Sec : public BLESecurityCallbacks {
   void onPassKeyNotify(uint32_t) override { linkState = PAIRING; }
   bool onConfirmPIN(uint32_t) override { return false; }
   bool onAuthorizationRequest(uint16_t, uint16_t, bool) override { return false; }
-  void onAuthenticationComplete(ble_gap_conn_desc *, int status) override {
-    if (status == 0) linkState = READY;
-    else failedMs = millis();
+  void onAuthenticationComplete(ble_gap_conn_desc *desc, int status) override {
+    if (status == 0) {
+      linkState = READY;
+      askFast(desc->conn_handle);  // pairing is when Android most often resets the pace
+    } else failedMs = millis();
   }
 };
 
@@ -172,14 +202,16 @@ void setup() {
   ConsumerControl.begin();
   USB.begin();
 
+  keyPackets = xQueueCreate(32, sizeof(KeyPacket));
   BLEDevice::init("PhonePad");
+  BLEDevice::setPower(ESP_PWR_LVL_P20);  // +20 dBm, the most it can: fewer lost packets to resend
   BLEDevice::setSecurityCallbacks(new Sec());
   BLESecurity *sec = new BLESecurity();
   sec->setPassKey(true, PAIR_PIN);
   sec->setCapability(ESP_IO_CAP_OUT);          // "has a display" -> phone must type the PIN
   sec->setAuthenticationMode(true, true, true);  // bond, MITM protection, secure connections
 
-  BLEServer *server = BLEDevice::createServer();
+  server = BLEDevice::createServer();
   server->setCallbacks(new Conn());
   server->advertiseOnDisconnect(true);
   BLEService *svc = server->createService(SVC_UUID);
@@ -194,7 +226,8 @@ void setup() {
   adv->addServiceUUID(SVC_UUID);
   adv->setScanResponse(true);
   BLEDevice::startAdvertising();
-  Serial.printf("PhonePad advertising (%s)\n", BLEDevice::getBLEStackString().c_str());
+  Serial.printf("PhonePad advertising (%s, power level %d of 15)\n", BLEDevice::getBLEStackString().c_str(),
+                esp_ble_tx_power_get(ESP_BLE_PWR_TYPE_DEFAULT));  // getPower() only knows levels up to +9 dBm
 }
 
 // Serial "t" sends fixed wheel reports to measure macOS's response: `counts` every `ms` for 0.3 s,
@@ -243,6 +276,9 @@ void loop() {
   pendP -= sp;
   if (int test = scrollTest()) sw = test;
   if (sx || sy || sw || sp) Mouse.move(sx, sy, sw, sp);
+
+  KeyPacket k;
+  if (xQueueReceive(keyPackets, &k, 0)) sendKeys(k.d, k.n);  // one per loop, so the pointer keeps moving
 
   if (pendClick && !pendX && !pendY) {
     uint16_t c = pendClick.exchange(0);

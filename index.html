@@ -194,7 +194,7 @@ const q = {dx: 0, dy: 0, w: 0, p: 0, c: 0, m: 0}, keys = [];
 let busy = false;
 const take = n => { const v = Math.max(-127, Math.min(127, Math.trunc(q[n]))); q[n] -= v; return v; };
 // Each write waits for the board's reply, so its time is the radio round trip. Shown once a second
-// as the average: high numbers mean the Bluetooth link is the slow part.
+// as the average, plus the worst write when it's over 100 ms: high numbers mean the Bluetooth link is slow.
 let win = {sum: 0, max: 0, n: 0, start: 0};
 async function send(data) {
   const t = performance.now();
@@ -202,7 +202,7 @@ async function send(data) {
   const now = performance.now(), ms = now - t;
   win.sum += ms; win.n++; win.max = Math.max(win.max, ms);
   if (now - win.start > 1000) {
-    say(`Connected · ${Math.round(win.sum / win.n)} ms`);
+    say(`Connected · ${Math.round(win.sum / win.n)} ms` + (win.max >= 100 ? ` · peak ${Math.round(win.max)}` : ''));
     win = {sum: 0, max: 0, n: 0, start: now};
   }
 }
